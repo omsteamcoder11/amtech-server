@@ -131,7 +131,6 @@ const deleteCategory = async (request, reply) => {
     if (!category) return reply.code(404).send({ error: 'Category not found' });
 
     if (!category.parentId) {
-      // Main category — delete subcategories + all products linked to this slug
       await Category.destroy({ where: { parentId: id } });
       await GenericProduct.destroy({ where: { categorySlug: category.slug } });
     }
@@ -147,13 +146,13 @@ const deleteCategory = async (request, reply) => {
 // ─── REORDER categories ───────────────────────────────────────────────────────
 const reorderCategories = async (request, reply) => {
   try {
-    const { orders } = request.body;
-    if (!Array.isArray(orders)) {
-      return reply.code(400).send({ error: 'orders must be an array' });
+    const { ids } = request.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return reply.code(400).send({ error: 'ids must be a non-empty array' });
     }
     await Promise.all(
-      orders.map(({ id, sortOrder }) =>
-        Category.update({ sortOrder }, { where: { id } })
+      ids.map((id, index) =>
+        Category.update({ sortOrder: index }, { where: { id } })
       )
     );
     return reply.send({ message: 'Reordered successfully' });
@@ -163,11 +162,58 @@ const reorderCategories = async (request, reply) => {
   }
 };
 
+// ─── GET only parent categories (parentId = null) ────────────────────────────
+const getParentCategories = async (request, reply) => {
+  try {
+    const categories = await Category.findAll({
+      where: { parentId: null },
+      order: [['sortOrder', 'ASC']],
+    });
+    return reply.send(categories);
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(500).send({ error: 'Failed to fetch parent categories' });
+  }
+};
+
+// ─── GET all subcategories (parentId IS NOT NULL) ────────────────────────────
+const getSubcategories = async (request, reply) => {
+  try {
+    const subcategories = await Category.findAll({
+      where: { parentId: { [Op.ne]: null } },
+      order: [['parentId', 'ASC'], ['sortOrder', 'ASC']],
+    });
+    return reply.send(subcategories);
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(500).send({ error: 'Failed to fetch subcategories' });
+  }
+};
+
+// ─── GET subcategories by parent ID ──────────────────────────────────────────
+const getSubcategoriesByParent = async (request, reply) => {
+  try {
+    const { parentId } = request.params;
+    const subcategories = await Category.findAll({
+      where: { parentId: parseInt(parentId) },
+      order: [['sortOrder', 'ASC']],
+    });
+    return reply.send(subcategories);
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(500).send({ error: 'Failed to fetch subcategories' });
+  }
+};
+
 module.exports = {
   getCategories,
   getCategoriesFlat,
   createCategory,
   updateCategory,
   deleteCategory,
-  reorderCategories
+  reorderCategories,
+  // ── NEW ──
+  getParentCategories,
+  getSubcategories,
+  getSubcategoriesByParent
 };
